@@ -31,6 +31,8 @@ pub struct AppSettings {
     pub chunk_size_mb: f64,
     /// Ask the model to run a thinking / reasoning pass when the API supports it.
     pub think_enabled: bool,
+    /// How multi-chunk graphs are merged: `app` (local stitch) or `model` (LLM merge).
+    pub graph_merge_mode: String,
     /// Directory names or relative paths skipped while scanning a project folder.
     pub ignore_paths: Vec<String>,
     pub mcp_enabled: bool,
@@ -63,6 +65,8 @@ pub struct PublicSettings {
     pub chunk_size_mb: f64,
     #[serde(default = "default_true")]
     pub think_enabled: bool,
+    #[serde(default = "default_graph_merge_mode")]
+    pub graph_merge_mode: String,
     #[serde(default = "default_ignore_paths")]
     pub ignore_paths: Vec<String>,
     pub mcp_enabled: bool,
@@ -79,6 +83,17 @@ fn default_true() -> bool {
 
 fn default_chunk_size_mb() -> f64 {
     0.5
+}
+
+fn default_graph_merge_mode() -> String {
+    "app".into()
+}
+
+pub fn normalize_graph_merge_mode(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "model" | "llm" => "model".into(),
+        _ => "app".into(),
+    }
 }
 
 pub const MIN_FONT_PX: u16 = 10;
@@ -209,6 +224,7 @@ impl Default for AppSettings {
             graph_font_px: default_graph_font_px(),
             chunk_size_mb: default_chunk_size_mb(),
             think_enabled: true,
+            graph_merge_mode: default_graph_merge_mode(),
             ignore_paths: default_ignore_paths(),
             mcp_enabled: false,
             mcp_server_url: String::new(),
@@ -279,6 +295,7 @@ impl AppSettings {
             graph_font_px: clamp_font_px(self.graph_font_px, default_graph_font_px()),
             chunk_size_mb: clamp_chunk_size_mb(self.chunk_size_mb),
             think_enabled: self.think_enabled,
+            graph_merge_mode: normalize_graph_merge_mode(&self.graph_merge_mode),
             ignore_paths: normalize_ignore_paths(self.ignore_paths.clone()),
             mcp_enabled: self.mcp_enabled,
             mcp_server_url: self.mcp_server_url.clone(),
@@ -813,6 +830,9 @@ pub fn get_settings(conn: &Connection) -> Result<AppSettings, String> {
             "think_enabled" => {
                 settings.think_enabled = matches!(value.as_str(), "1" | "true" | "TRUE" | "yes")
             }
+            "graph_merge_mode" => {
+                settings.graph_merge_mode = normalize_graph_merge_mode(&value);
+            }
             "ignore_paths" => {
                 let parsed: Vec<String> = serde_json::from_str(&value).unwrap_or_default();
                 settings.ignore_paths = normalize_ignore_paths(parsed);
@@ -823,6 +843,7 @@ pub fn get_settings(conn: &Connection) -> Result<AppSettings, String> {
     }
     settings.ui_locale = normalize_ui_locale(&settings.ui_locale);
     settings.chunk_size_mb = clamp_chunk_size_mb(settings.chunk_size_mb);
+    settings.graph_merge_mode = normalize_graph_merge_mode(&settings.graph_merge_mode);
     Ok(settings)
 }
 
@@ -843,6 +864,7 @@ pub fn save_settings(conn: &Connection, settings: &AppSettings) -> Result<(), St
     let term_font_px = clamp_font_px(settings.term_font_px, default_term_font_px()).to_string();
     let graph_font_px = clamp_font_px(settings.graph_font_px, default_graph_font_px()).to_string();
     let think_enabled = if settings.think_enabled { "true" } else { "false" };
+    let graph_merge_mode = normalize_graph_merge_mode(&settings.graph_merge_mode);
     let ignore_paths = serde_json::to_string(&normalize_ignore_paths(settings.ignore_paths.clone()))
         .unwrap_or_else(|_| "[]".into());
     let pairs = [
@@ -859,6 +881,7 @@ pub fn save_settings(conn: &Connection, settings: &AppSettings) -> Result<(), St
         ("graph_font_px", graph_font_px.as_str()),
         ("chunk_size_mb", chunk_size_mb.as_str()),
         ("think_enabled", think_enabled),
+        ("graph_merge_mode", graph_merge_mode.as_str()),
         ("ignore_paths", ignore_paths.as_str()),
         ("mcp_enabled", mcp_enabled),
         ("mcp_server_url", settings.mcp_server_url.as_str()),
@@ -894,6 +917,7 @@ pub fn save_public_settings(conn: &Connection, incoming: &PublicSettings) -> Res
     current.graph_font_px = clamp_font_px(incoming.graph_font_px, default_graph_font_px());
     current.chunk_size_mb = clamp_chunk_size_mb(incoming.chunk_size_mb);
     current.think_enabled = incoming.think_enabled;
+    current.graph_merge_mode = normalize_graph_merge_mode(&incoming.graph_merge_mode);
     current.ignore_paths = normalize_ignore_paths(incoming.ignore_paths.clone());
     current.mcp_enabled = incoming.mcp_enabled;
     current.mcp_server_url = incoming.mcp_server_url.clone();

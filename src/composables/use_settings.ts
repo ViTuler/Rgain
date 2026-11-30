@@ -9,6 +9,7 @@ import {
     clamp_dev_port,
     clamp_font_px,
     default_settings,
+    normalize_graph_merge_mode,
     normalize_ignore_paths,
     type AppSettings,
 } from "../types/settings";
@@ -34,6 +35,9 @@ function normalize_settings(data: Partial<AppSettings>): AppSettings {
             data.chunk_size_mb ?? default_settings.chunk_size_mb,
         ),
         think_enabled: data.think_enabled ?? default_settings.think_enabled,
+        graph_merge_mode: normalize_graph_merge_mode(
+            data.graph_merge_mode ?? default_settings.graph_merge_mode,
+        ),
         ignore_paths: normalize_ignore_paths(
             data.ignore_paths ?? default_settings.ignore_paths,
         ),

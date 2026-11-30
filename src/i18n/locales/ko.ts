@@ -114,7 +114,12 @@ const ko: MessageTree = {
         think_hint: "켜면 모델에 추론을 요청합니다. API가 거부하면 플래그 없이 다시 보냅니다. 기본값은 켜짐.",
         chunk_size_mb: "청크 크기 (MB)",
         chunk_size_mb_hint:
-            "장 제목이 있으면 한 장씩 요청합니다. 한 장이 이 크기를 넘을 때만 문단으로 나눕니다. 장이 없으면 전체 텍스트가 이 크기를 넘은 뒤에 나눕니다 (0.1–8)",
+            "장이 있으면 상한까지 여러 장을 한 요청에 담고, 넘치는 장은 다음 청크로 통째로 넘깁니다. 한 장이 상한을 넘을 때만 문단 분할. 장이 없으면 크기 분할 (0.1–8)",
+        graph_merge_mode: "청크 그래프 병합",
+        graph_merge_mode_app: "App에서 병합",
+        graph_merge_mode_model: "모델로 병합",
+        graph_merge_mode_hint:
+            "현재 미사용(예약). 활성 파이프라인: 전체 초기화 → 모델 장 목록 → App 병합 → 백그라운드 수정.",
         mcp: "MCP",
         mcp_badge: "예비",
         mcp_enable: "MCP Server 사용（Phase E）",
@@ -133,6 +138,8 @@ const ko: MessageTree = {
         open_failed: "열기 실패: {error}",
         need_source: "먼저 폴더 또는 도서 파일을 선택하세요",
         ingesting: "스캔 및 추출 중…",
+        ingest_repairing: "논리 오류가 있어 모델이 수정 중…",
+        ingest_draft_ready: "초안 그래프가 준비되었습니다",
         ingest_ok: "완료 run #{id} · 파일 {files}（캐시 {cached}）· 청크 {chunks}{warn}",
         ingest_fail: "실패 run #{id}: {detail}",
         ingest_error: "파싱 실패: {error}",

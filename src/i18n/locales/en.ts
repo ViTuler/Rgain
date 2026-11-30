@@ -114,7 +114,12 @@ const en: MessageTree = {
         think_hint: "When on, requests ask the model to reason. If the API rejects that flag, the call retries without it. On by default.",
         chunk_size_mb: "Chunk size (MB)",
         chunk_size_mb_hint:
-            "When chapter headings exist, each chapter is one request. A longer chapter is split on paragraphs at this size. Without chapters, the text is split only after it exceeds this size (0.1–8)",
+            "With chapters, pack whole chapters into each request until this size; the next chapter starts a new chunk intact. A single oversized chapter is paragraph-split. Without chapters, split by size (0.1–8)",
+        graph_merge_mode: "Chunk graph merge",
+        graph_merge_mode_app: "Merge in App",
+        graph_merge_mode_model: "Merge with model",
+        graph_merge_mode_hint:
+            "Currently unused (reserved). Active pipeline: full init → model chapter list → App stitch → background repair.",
         mcp: "MCP",
         mcp_badge: "preset",
         mcp_enable: "Enable MCP Server (Phase E)",
@@ -133,6 +138,8 @@ const en: MessageTree = {
         open_failed: "Open failed: {error}",
         need_source: "Choose a folder or book file first",
         ingesting: "Scanning and extracting…",
+        ingest_repairing: "Logic gaps found — model is repairing…",
+        ingest_draft_ready: "Draft graph ready",
         ingest_ok: "Done run #{id} · files {files} (cached {cached}) · chunks {chunks}{warn}",
         ingest_fail: "Failed run #{id}: {detail}",
         ingest_error: "Parse failed: {error}",

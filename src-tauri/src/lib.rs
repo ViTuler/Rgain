@@ -13,7 +13,7 @@ use serde_json::Value;
 use sidecar::SidecarState;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 #[derive(Debug, serde::Serialize)]
 struct SidecarResult {
@@ -285,6 +285,7 @@ fn open_project(db: State<'_, DbState>, args: OpenProjectArgs) -> Result<Project
 }
 
 fn run_ingest_sync(
+    app: &AppHandle,
     db: &DbState,
     sidecar: &SidecarState,
     args: RunIngestArgs,
@@ -367,8 +368,14 @@ fn run_ingest_sync(
     }
 
     // LLM stays off the DB lock so other commands stay responsive.
-    // Oversized corpora are split by settings.chunk_size_mb and merged in-session.
-    match llm::generate_graph_session(&settings, &corpus, &project.kind) {
+    // Pipeline: init all text → chapter-list output → App stitch → draft → repair.
+    match llm::generate_graph_session(
+        &settings,
+        &corpus,
+        &project.kind,
+        Some(app),
+        run_id,
+    ) {
         Ok((graph, chunks_processed, mut chunk_warnings)) => {
             warnings.append(&mut chunk_warnings);
             let payload = serde_json::to_string(&graph).map_err(|e| e.to_string())?;
@@ -403,6 +410,16 @@ fn run_ingest_sync(
         Err(err) => {
             warnings.push(err.clone());
             logutil::error(&format!("ingest_llm_fail run_id={run_id} err={err}"));
+            let _ = app.emit(
+                "ingest_progress",
+                llm::IngestProgressPayload {
+                    run_id,
+                    phase: "failed".into(),
+                    message: format!("解析失败：{err}"),
+                    graph: None,
+                    repairing: false,
+                },
+            );
             let conn = db.conn.lock().map_err(|e| e.to_string())?;
             let _ = db::set_run_title(&conn, run_id, &format!("Failed #{run_id}"));
             db::finish_run(&conn, run_id, "failed")?;
@@ -449,7 +466,7 @@ async fn run_ingest(app: AppHandle, args: RunIngestArgs) -> Result<IngestResult,
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<DbState>();
         let sidecar = app.state::<SidecarState>();
-        run_ingest_sync(&db, &sidecar, args)
+        run_ingest_sync(&app, &db, &sidecar, args)
     })
     .await
     .map_err(|e| format!("ingest_join:{e}"))?

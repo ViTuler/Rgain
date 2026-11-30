@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import LeftPanel from "./components/panels/LeftPanel.vue";
 import LogicStage from "./components/scene/LogicStage.vue";
@@ -48,6 +49,15 @@ const ingest_busy = ref(false);
 const toast_message = ref("");
 const toast_tone = ref<"info" | "ok" | "error">("info");
 let toast_timer: ReturnType<typeof setTimeout> | null = null;
+let unlisten_ingest: UnlistenFn | null = null;
+
+type IngestProgressEvent = {
+    run_id: number;
+    phase: string;
+    message: string;
+    graph: GraphPayload | null;
+    repairing: boolean;
+};
 const current_graph = ref<GraphPayload | null>(null);
 const selected_label = ref("");
 const selected_node = ref<GraphNode | null>(null);
@@ -169,15 +179,45 @@ onMounted(async () => {
     document.addEventListener("keyup", refresh_selection_term);
     window.addEventListener("scroll", on_selection_scroll_or_resize, true);
     window.addEventListener("resize", on_selection_scroll_or_resize);
+    unlisten_ingest = await listen<IngestProgressEvent>("ingest_progress", (event) => {
+        on_ingest_progress(event.payload);
+    });
 });
 
 onBeforeUnmount(() => {
     clear_toast_timer();
+    unlisten_ingest?.();
+    unlisten_ingest = null;
     document.removeEventListener("mouseup", on_selection_mouse_up);
     document.removeEventListener("keyup", refresh_selection_term);
     window.removeEventListener("scroll", on_selection_scroll_or_resize, true);
     window.removeEventListener("resize", on_selection_scroll_or_resize);
 });
+
+function on_ingest_progress(payload: IngestProgressEvent) {
+    if (payload.graph) {
+        current_graph.value = payload.graph;
+        active_run_id.value = payload.run_id;
+        selected_label.value = payload.graph.meta?.title || `run #${payload.run_id}`;
+        selected_node.value = null;
+        show_explain.value = true;
+    }
+    if (payload.repairing || payload.phase === "repairing") {
+        show_toast(t("messages.ingest_repairing"), "info", 0);
+        return;
+    }
+    if (payload.phase === "failed") {
+        show_toast(payload.message || t("messages.ingest_error", { error: "failed" }), "error", 16000);
+        return;
+    }
+    if (payload.phase === "done") {
+        show_toast(payload.message || t("messages.ingest_draft_ready"), "ok", 8000);
+        return;
+    }
+    if (payload.message) {
+        show_toast(payload.message, "info", 0);
+    }
+}
 
 async function refresh_runs() {
     try {

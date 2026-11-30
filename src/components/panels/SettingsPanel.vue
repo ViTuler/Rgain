@@ -310,6 +310,38 @@ function on_api_key_blur() {
                         />
                         <span class="hint">{{ t("settings.chunk_size_mb_hint") }}</span>
                     </label>
+                    <div class="merge_mode_field">
+                        <span class="field_label">{{ t("settings.graph_merge_mode") }}</span>
+                        <div
+                            class="mode_toggle"
+                            role="tablist"
+                            :aria-label="t('settings.graph_merge_mode')"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                class="mode_btn"
+                                :aria-selected="draft.graph_merge_mode === 'app'"
+                                :class="{ active: draft.graph_merge_mode === 'app' }"
+                                disabled
+                                :title="t('settings.graph_merge_mode_hint')"
+                            >
+                                {{ t("settings.graph_merge_mode_app") }}
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                class="mode_btn"
+                                :aria-selected="draft.graph_merge_mode === 'model'"
+                                :class="{ active: draft.graph_merge_mode === 'model' }"
+                                disabled
+                                :title="t('settings.graph_merge_mode_hint')"
+                            >
+                                {{ t("settings.graph_merge_mode_model") }}
+                            </button>
+                        </div>
+                        <span class="hint">{{ t("settings.graph_merge_mode_hint") }}</span>
+                    </div>
                     <label class="prompt_label">
                         <span class="prompt_head">
                             {{ t("settings.agent_prompt") }}
@@ -557,6 +589,51 @@ label {
 .ignore_add input {
     flex: 1;
     min-width: 0;
+}
+
+.merge_mode_field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.field_label {
+    color: var(--color_muted);
+    font-size: 0.8rem;
+}
+
+.mode_toggle {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 2px;
+    border: 1px solid var(--color_line);
+    border-radius: 8px;
+    background: var(--color_surface_2);
+}
+
+.mode_btn {
+    appearance: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 0.35rem 0.75rem;
+    background: transparent;
+    color: var(--color_muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+}
+
+.mode_btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.mode_btn.active {
+    background: var(--color_surface_3);
+    color: var(--color_ink);
+    box-shadow: 0 1px 2px rgb(var(--ink_rgb) / 0.14);
 }
 
 .switch_row {

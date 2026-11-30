@@ -49,6 +49,8 @@ export type AppSettings = {
   chunk_size_mb: number;
   /** Ask reasoning models to think before answering. Default on. */
   think_enabled: boolean;
+  /** Multi-chunk merge: local app stitch or LLM merge. */
+  graph_merge_mode: GraphMergeMode;
   /** Directory names or relative paths skipped when scanning a project folder. */
   ignore_paths: string[];
 
@@ -61,6 +63,17 @@ export type AppSettings = {
 export const DEFAULT_CHUNK_SIZE_MB = 0.5;
 export const MIN_CHUNK_SIZE_MB = 0.1;
 export const MAX_CHUNK_SIZE_MB = 8;
+
+export type GraphMergeMode = "app" | "model";
+export const DEFAULT_GRAPH_MERGE_MODE: GraphMergeMode = "app";
+
+export function normalize_graph_merge_mode(value: unknown): GraphMergeMode {
+  const raw = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (raw === "model" || raw === "llm") return "model";
+  return "app";
+}
 
 /** Directory names skipped while scanning a project folder. Checked by default. */
 export const DEFAULT_IGNORE_PATHS = [
@@ -113,6 +126,7 @@ export const default_settings: AppSettings = {
   agent_prompt: "",
   chunk_size_mb: DEFAULT_CHUNK_SIZE_MB,
   think_enabled: true,
+  graph_merge_mode: DEFAULT_GRAPH_MERGE_MODE,
   ignore_paths: [...DEFAULT_IGNORE_PATHS],
   mcp_enabled: false,
   mcp_server_url: "",

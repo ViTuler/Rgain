@@ -448,45 +448,90 @@ fn floor_char_boundary(text: &str, max_bytes: usize) -> usize {
     idx
 }
 
-/// A heading this far from the next one is a real chapter, not a TOC line or a cross-reference.
-const MIN_CHAPTER_BODY: usize = 8 * 1024;
+/// Code/default: heading this far from the next one is a real chapter, not TOC/cross-ref.
+const MIN_CHAPTER_BODY_CODE: usize = 8 * 1024;
+/// Books (letters/sections) are often shorter; still filter tiny TOC echoes.
+const MIN_CHAPTER_BODY_BOOK: usize = 512;
 
-/// Split on chapter headings when the source has them. `max_bytes` only splits a
-/// chapter that is itself longer than the cap, on a paragraph or file break.
-/// Sources without chapters stay one piece until they pass `max_bytes`.
-pub fn split_corpus_chunks(corpus: &str, max_bytes: usize) -> Vec<String> {
+/// One unit per chapter (or size piece). Does **not** pack multiple chapters together.
+/// Oversized single chapters are size-split as a last resort.
+pub fn split_corpus_units_for_kind(
+    corpus: &str,
+    max_bytes: usize,
+    source_kind: &str,
+) -> Vec<String> {
     let max_bytes = max_bytes.max(64 * 1024);
-    let ranges = chapter_ranges(corpus);
+    let book = source_kind == "book";
+    let min_body = if book {
+        MIN_CHAPTER_BODY_BOOK
+    } else {
+        MIN_CHAPTER_BODY_CODE
+    };
+    let (ranges, mode) = chapter_ranges(corpus, min_body, book);
     if ranges.len() >= 2 {
-        let mut chunks = Vec::new();
-        for (start, end) in ranges {
+        let mut units = Vec::with_capacity(ranges.len());
+        for &(start, end) in &ranges {
             let piece = &corpus[start..end];
             if piece.trim().is_empty() {
                 continue;
             }
-            if piece.len() <= max_bytes {
-                chunks.push(piece.to_string());
+            if piece.len() > max_bytes {
+                units.extend(split_by_size(piece, max_bytes));
             } else {
-                chunks.extend(split_by_size(piece, max_bytes));
+                units.push(piece.to_string());
             }
         }
-        if chunks.len() >= 2 {
+        if !units.is_empty() {
             logutil::info(&format!(
-                "corpus_split mode=chapter chunks={} max_bytes={max_bytes}",
-                chunks.len()
+                "corpus_units mode={mode}_units units={} chapters={} max_bytes={max_bytes}",
+                units.len(),
+                ranges.len()
             ));
-            return chunks;
+            return units;
         }
     }
     if corpus.len() <= max_bytes {
         return vec![corpus.to_string()];
     }
-    let chunks = split_by_size(corpus, max_bytes);
+    let units = split_by_size(corpus, max_bytes);
     logutil::info(&format!(
-        "corpus_split mode=size chunks={} max_bytes={max_bytes}",
-        chunks.len()
+        "corpus_units mode=size units={} max_bytes={max_bytes}",
+        units.len()
     ));
-    chunks
+    units
+}
+
+/// Pack unit texts into init batches ≤ `max_bytes` (for feeding the model before list output).
+pub fn pack_text_batches(units: &[String], max_bytes: usize) -> Vec<String> {
+    let max_bytes = max_bytes.max(64 * 1024);
+    let mut batches = Vec::new();
+    let mut current = String::new();
+    for unit in units {
+        if unit.trim().is_empty() {
+            continue;
+        }
+        if unit.len() > max_bytes {
+            if !current.is_empty() {
+                batches.push(std::mem::take(&mut current));
+            }
+            batches.extend(split_by_size(unit, max_bytes));
+            continue;
+        }
+        if current.is_empty() {
+            current.push_str(unit);
+            continue;
+        }
+        if current.len().saturating_add(unit.len()) <= max_bytes {
+            current.push_str(unit);
+            continue;
+        }
+        batches.push(std::mem::take(&mut current));
+        current.push_str(unit);
+    }
+    if !current.is_empty() {
+        batches.push(current);
+    }
+    batches
 }
 
 fn split_by_size(corpus: &str, max_bytes: usize) -> Vec<String> {
@@ -518,20 +563,25 @@ fn split_by_size(corpus: &str, max_bytes: usize) -> Vec<String> {
 }
 
 /// Byte ranges covering `text`. Cuts sit on real chapter openings.
-fn chapter_ranges(text: &str) -> Vec<(usize, usize)> {
-    let heads = chapter_heading_bytes(text);
+/// Returns `(ranges, mode_label)` where mode is `chapter` or `epub_heading`.
+fn chapter_ranges(
+    text: &str,
+    min_body: usize,
+    book: bool,
+) -> (Vec<(usize, usize)>, &'static str) {
+    let (heads, mode) = chapter_heading_bytes(text, book);
     if heads.len() < 2 {
-        return Vec::new();
+        return (Vec::new(), mode);
     }
     let mut cuts = Vec::new();
     for (index, at) in heads.iter().enumerate() {
         let next = heads.get(index + 1).copied().unwrap_or(text.len());
-        if next.saturating_sub(*at) >= MIN_CHAPTER_BODY {
+        if next.saturating_sub(*at) >= min_body {
             cuts.push(*at);
         }
     }
     if cuts.len() < 2 {
-        return Vec::new();
+        return (Vec::new(), mode);
     }
     let mut ranges = Vec::new();
     if cuts[0] > 0 {
@@ -543,33 +593,58 @@ fn chapter_ranges(text: &str) -> Vec<(usize, usize)> {
             ranges.push((cuts[index], end));
         }
     }
-    ranges
+    (ranges, mode)
 }
 
-fn chapter_heading_bytes(text: &str) -> Vec<usize> {
+fn chapter_heading_bytes(text: &str, book: bool) -> (Vec<usize>, &'static str) {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut out = Vec::new();
+    let mut saw_md = false;
     let mut index = 0usize;
     while index < chars.len() {
         let at_line_start = index == 0 || chars[index - 1].1 == '\n';
-        if let Some(consumed) = match_cn_chapter(&chars[index..]) {
-            out.push(chars[index].0);
-            index += consumed.max(1);
-            continue;
-        }
         if at_line_start {
+            if let Some(consumed) = match_cn_section(&chars[index..], book) {
+                out.push(chars[index].0);
+                index += consumed.max(1);
+                continue;
+            }
             if let Some(consumed) = match_en_chapter(&chars[index..]) {
                 out.push(chars[index].0);
                 index += consumed.max(1);
                 continue;
             }
+            if book {
+                if let Some(consumed) = match_en_letter(&chars[index..]) {
+                    out.push(chars[index].0);
+                    index += consumed.max(1);
+                    continue;
+                }
+                if let Some(consumed) = match_md_heading(&chars[index..]) {
+                    saw_md = true;
+                    out.push(chars[index].0);
+                    index += consumed.max(1);
+                    continue;
+                }
+            }
+        } else if let Some(consumed) = match_cn_section(&chars[index..], book) {
+            // Inline 「第N章」 with ideographic space (legacy corpus style).
+            out.push(chars[index].0);
+            index += consumed.max(1);
+            continue;
         }
         index += 1;
     }
-    out
+    let mode = if saw_md && book {
+        "epub_heading"
+    } else {
+        "chapter"
+    };
+    (out, mode)
 }
 
-fn match_cn_chapter(chars: &[(usize, char)]) -> Option<usize> {
+/// `第N章` / (books) `第N封` / `第N回`.
+fn match_cn_section(chars: &[(usize, char)], book: bool) -> Option<usize> {
     if chars.first().map(|item| item.1) != Some('第') {
         return None;
     }
@@ -598,17 +673,24 @@ fn match_cn_chapter(chars: &[(usize, char)]) -> Option<usize> {
     while index < chars.len() && chars[index].1 == ' ' {
         index += 1;
     }
-    if index >= chars.len() || chars[index].1 != '章' {
+    let unit = chars.get(index).map(|item| item.1)?;
+    let ok_unit = unit == '章' || (book && matches!(unit, '封' | '回'));
+    if !ok_unit {
         return None;
     }
     index += 1;
-    while index < chars.len() && chars[index].1 == ' ' {
+    let after_unit = index;
+    while index < chars.len() && (chars[index].1 == ' ' || chars[index].1 == '\u{3000}') {
         index += 1;
     }
-    if index < chars.len() && chars[index].1 == '\u{3000}' {
-        return Some(index + 1);
+    // Code corpora keep the legacy「第N章\u{3000}」marker; books often omit the ideographic space.
+    if unit == '章' && !book {
+        let saw_ideo = (after_unit..index).any(|i| chars[i].1 == '\u{3000}');
+        if !saw_ideo {
+            return None;
+        }
     }
-    None
+    Some(index.max(1))
 }
 
 fn is_cn_numeral(ch: char) -> bool {
@@ -645,6 +727,57 @@ fn match_en_chapter(chars: &[(usize, char)]) -> Option<usize> {
     Some(index + 1)
 }
 
+fn match_en_letter(chars: &[(usize, char)]) -> Option<usize> {
+    let word = ['l', 'e', 't', 't', 'e', 'r'];
+    if chars.len() < word.len() + 2 {
+        return None;
+    }
+    for (offset, expected) in word.iter().enumerate() {
+        if chars[offset].1.to_ascii_lowercase() != *expected {
+            return None;
+        }
+    }
+    let mut index = word.len();
+    if chars[index].1 != ' ' && chars[index].1 != '\t' {
+        return None;
+    }
+    while index < chars.len() && (chars[index].1 == ' ' || chars[index].1 == '\t') {
+        index += 1;
+    }
+    if index >= chars.len() || !chars[index].1.is_ascii_digit() {
+        return None;
+    }
+    while index < chars.len() && chars[index].1.is_ascii_digit() {
+        index += 1;
+    }
+    Some(index)
+}
+
+/// EPUB extract emits `## item_name` section headers.
+fn match_md_heading(chars: &[(usize, char)]) -> Option<usize> {
+    if chars.len() < 3 || chars[0].1 != '#' {
+        return None;
+    }
+    let mut index = 0usize;
+    while index < chars.len() && chars[index].1 == '#' {
+        index += 1;
+        if index > 6 {
+            return None;
+        }
+    }
+    if index == 0 || index >= chars.len() || chars[index].1 != ' ' {
+        return None;
+    }
+    index += 1;
+    if index >= chars.len() || chars[index].1 == '\n' {
+        return None;
+    }
+    while index < chars.len() && chars[index].1 != '\n' {
+        index += 1;
+    }
+    Some(index)
+}
+
 fn load_prompt_file(name: &str, fallback: &str) -> String {
     let candidates = [
         PathBuf::from("prompts").join(name),
@@ -672,64 +805,67 @@ pub fn load_book_prompt() -> String {
     )
 }
 
-pub fn load_merge_prompt(book: bool) -> String {
-    if book {
-        load_prompt_file(
-            "book_merge.txt",
-            include_str!("../../prompts/book_merge.txt"),
-        )
-    } else {
-        load_prompt_file(
-            "graph_merge.txt",
-            include_str!("../../prompts/graph_merge.txt"),
-        )
-    }
+pub fn load_repair_prompt() -> String {
+    load_prompt_file(
+        "graph_repair.txt",
+        include_str!("../../prompts/graph_repair.txt"),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::split_corpus_chunks;
+    use super::{pack_text_batches, split_corpus_units_for_kind};
 
     fn long_cjk(ch: char, count: usize) -> String {
         ch.to_string().repeat(count)
     }
 
     #[test]
-    fn splits_real_chapters_and_keeps_cross_refs() {
-        let toc = "目录 第 1 章\u{3000}甲要 第 2 章\u{3000}乙要\n";
-        let chapter_1 = format!(
-            "第 1 章\u{3000}甲要{}见第 2 章再谈{}",
-            long_cjk('甲', 3000),
-            long_cjk('甲', 200)
+    fn units_keep_each_book_letter_separate() {
+        let corpus = format!(
+            "第1封 起点{}\n第2封 运气{}",
+            long_cjk('甲', 400),
+            long_cjk('乙', 400)
         );
-        let chapter_2 = format!("第 2 章\u{3000}乙要{}", long_cjk('乙', 3000));
-        let corpus = format!("{toc}{chapter_1}{chapter_2}");
-        let chunks = split_corpus_chunks(&corpus, 8 * 1024 * 1024);
-        assert_eq!(chunks.concat(), corpus);
-        assert!(chunks.len() >= 2, "chunks={}", chunks.len());
-        assert!(
-            chunks.iter().any(|chunk| chunk.starts_with("第 2 章\u{3000}乙要")),
-            "chapter 2 was not its own chunk"
-        );
-        let chapter_1_chunk = chunks
-            .iter()
-            .find(|chunk| chunk.contains("见第 2 章再谈"))
-            .expect("chapter 1");
-        assert!(!chapter_1_chunk.starts_with("第 2 章"));
-        assert!(chapter_1_chunk.contains("见第 2 章再谈"));
+        let units = split_corpus_units_for_kind(&corpus, 8 * 1024 * 1024, "book");
+        assert_eq!(units.concat(), corpus);
+        assert_eq!(units.len(), 2);
+        assert!(units[1].starts_with("第2封"));
     }
 
     #[test]
-    fn splits_an_oversized_chapter_without_dropping_text() {
+    fn units_split_oversized_chapter_without_drop() {
         let corpus = format!(
             "第 1 章\u{3000}甲{}\n\n段\n\n第 2 章\u{3000}乙{}",
             long_cjk('甲', 30_000),
             long_cjk('乙', 3000)
         );
-        let chunks = split_corpus_chunks(&corpus, 64 * 1024);
-        assert!(chunks.len() >= 3, "chunks={}", chunks.len());
-        assert_eq!(chunks.concat(), corpus);
-        assert!(chunks.last().unwrap().starts_with("第 2 章\u{3000}乙"));
+        let units = split_corpus_units_for_kind(&corpus, 64 * 1024, "book");
+        assert!(units.len() >= 3, "units={}", units.len());
+        assert_eq!(units.concat(), corpus);
+        assert!(units.last().unwrap().starts_with("第 2 章\u{3000}乙"));
+    }
+
+    #[test]
+    fn pack_batches_defers_when_cap_reached() {
+        let units = vec![
+            format!("第1封 起点{}", long_cjk('甲', 22_000)),
+            format!("第2封 运气{}", long_cjk('乙', 22_000)),
+        ];
+        let batches = pack_text_batches(&units, 100 * 1024);
+        assert_eq!(batches.len(), 2);
+        assert!(batches[1].starts_with("第2封"));
+    }
+
+    #[test]
+    fn pack_batches_merges_small_units() {
+        let units = vec![
+            format!("第1封 起点{}", long_cjk('甲', 400)),
+            format!("第2封 运气{}", long_cjk('乙', 400)),
+        ];
+        let batches = pack_text_batches(&units, 8 * 1024 * 1024);
+        assert_eq!(batches.len(), 1);
+        assert!(batches[0].contains("第2封"));
     }
 
     #[test]

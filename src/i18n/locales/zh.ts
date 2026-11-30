@@ -114,7 +114,12 @@ const zh: MessageTree = {
         think_hint: "打开后，请求会要求模型进行推理；模型不支持时自动退回普通回答。默认开启。",
         chunk_size_mb: "分块大小（MB）",
         chunk_size_mb_hint:
-            "有章节标题时按章切分，一章一次请求；单章超过该大小才再按段落切开。没有章节时，全文超过该大小才按段落分块（0.1–8）",
+            "有章节时按上限装箱（尽量多章合一块），到上限则整章顺延下一块；单章超过上限才按段落切开。无章节时按大小分块（0.1–8）",
+        graph_merge_mode: "分块图合并方式",
+        graph_merge_mode_app: "由 App 合并",
+        graph_merge_mode_model: "由模型合并",
+        graph_merge_mode_hint:
+            "当前未启用（占位）。现行管线固定为：全量初始化 → 模型输出章节列表 → App 合并出图 → 后台修补。",
         mcp: "MCP",
         mcp_badge: "预设",
         mcp_enable: "启用 MCP Server（Phase E）",
@@ -133,6 +138,8 @@ const zh: MessageTree = {
         open_failed: "打开失败：{error}",
         need_source: "请先选择文件夹或图书文件",
         ingesting: "扫描与抽取中…",
+        ingest_repairing: "逻辑存在漏洞，模型正在修正…",
+        ingest_draft_ready: "草稿图已就绪",
         ingest_ok: "完成 run #{id} · 文件 {files}（缓存 {cached}）· 分块 {chunks}{warn}",
         ingest_fail: "失败 run #{id}：{detail}",
         ingest_error: "解析失败：{error}",

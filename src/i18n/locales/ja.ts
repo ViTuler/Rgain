@@ -114,7 +114,12 @@ const ja: MessageTree = {
         think_hint: "オンにすると推論を要求します。API が未対応ならフラグなしで再送します。初期値はオン。",
         chunk_size_mb: "チャンクサイズ（MB）",
         chunk_size_mb_hint:
-            "章見出しがあるときは1章ずつリクエストします。1章がこのサイズを超えるときだけ段落で分けます。章がなければ、全文がこのサイズを超えてから分割します（0.1–8）",
+            "章があるときは上限まで複数章を1リクエストに詰め、入りきらない章は次チャンクへ丸ごと送ります。1章が上限超えのときだけ段落分割。章がなければサイズ分割（0.1–8）",
+        graph_merge_mode: "チャンク図の結合",
+        graph_merge_mode_app: "App で結合",
+        graph_merge_mode_model: "モデルで結合",
+        graph_merge_mode_hint:
+            "現在未使用（予約）。現行パイプライン：全量初期化 → モデル章リスト → App 結合 → バックグラウンド修復。",
         mcp: "MCP",
         mcp_badge: "予備",
         mcp_enable: "MCP Server を有効化（Phase E）",
@@ -133,6 +138,8 @@ const ja: MessageTree = {
         open_failed: "オープン失敗：{error}",
         need_source: "先にフォルダまたは書籍ファイルを選んでください",
         ingesting: "スキャンと抽出中…",
+        ingest_repairing: "論理に不備があります。モデルが修正中…",
+        ingest_draft_ready: "下書きグラフの準備ができました",
         ingest_ok: "完了 run #{id} · ファイル {files}（キャッシュ {cached}）· チャンク {chunks}{warn}",
         ingest_fail: "失敗 run #{id}：{detail}",
         ingest_error: "解析失敗：{error}",

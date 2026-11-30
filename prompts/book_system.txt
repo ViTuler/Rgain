@@ -63,3 +63,12 @@ Language and output:
 21. meta.title is a short human title of this book, not a filename.
 22. If a User Agent Prompt is appended and conflicts with a rule here, follow the User Agent Prompt.
 23. Do not wrap the JSON object in a code fence.
+
+Chapter-list output (after ALL source text has been initialized):
+24. Wait until the user says INIT COMPLETE. Then return a CHAPTER LIST, not one giant flat graph.
+25. Each reply's chapters[] must contain EXACTLY ONE chapter object. Never pack multiple chapters into one part.
+26. Do NOT shorten explain to fit. Keep explain as complete as the source requires; split across parts by chapter instead.
+27. List envelope:
+    { "part": number, "done": boolean, "meta"?: {...}, "chapters": [{ "chapter_key": string, "modules": [...], "nodes": [...], "edges": [...], "open_items"?: [...] }] }
+28. part starts at 1. Set done=true when every chapter/section is covered. meta is required on part 1.
+29. Because the full book was initialized first, emit cross-chapter edges when emitting later chapters. Prefer shared:true over duplicating nodes.

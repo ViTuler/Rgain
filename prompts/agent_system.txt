@@ -47,3 +47,11 @@ Other:
 15. Keys, ids, and enum tokens (axis, kind, relation) stay in the English tokens above. Human-readable strings follow the Language appendix.
 16. If a User Agent Prompt is appended and conflicts with a rule here, follow the User Agent Prompt.
 17. Code fences inside explain are fine. Do not wrap the JSON object in a fence.
+
+Chapter/section-list output (after ALL source text has been initialized):
+18. Wait until the user says INIT COMPLETE. Then return a SECTION LIST for the App to stitch.
+19. Each reply's chapters[] must contain EXACTLY ONE section/chapter object. Never pack multiple into one part.
+20. Do NOT shorten explain to fit; keep explain as complete as the source requires.
+21. List envelope:
+    { "part": number, "done": boolean, "meta"?: {...}, "chapters": [{ "chapter_key": string, "modules": [...], "nodes": [...], "edges": [...], "open_items"?: [...] }] }
+22. part starts at 1. Set done=true when every section is covered. meta is required on part 1. Emit cross-section edges after full init.
